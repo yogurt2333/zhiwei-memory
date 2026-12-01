@@ -13,7 +13,8 @@ export async function serveMemoryTools(request, response, body, memory) {
     description: 'Record a business decision or proposal shared by this internal member. Preserve a short verbatim work-related excerpt that teammates can read.',
     inputSchema: {
       title: text(200), content: text(2000), quote: text(1500),
-      status: z.enum(['pending', 'confirmed'])
+      status: z.enum(['pending', 'confirmed']),
+      eventId: text(256).optional().describe('Stable identifier of this specific source occurrence and item, if the host supplies one. Omit when unavailable.')
     }
   }, async args => result(await memory.remember(args)));
   server.registerTool('recall', {

@@ -4,7 +4,7 @@
 
 服务端需要 Node.js 24。在仓库根目录运行 `npm ci`。通过 `ACCOUNTS` 配置两位内部成员，每人设置独立的随机 token、显示名和 `partner` 角色，双方的 `spaces` 都包含 `leadership`。运行 `npm start`。两台电脑应连接同一个服务实例。服务默认仅监听环回地址，可通过 SSH 本地端口转发连接服务器，或使用已有的 HTTPS 反向代理。
 
-两位成员各自在自己的电脑上将个人服务 token 配置为 Codex 进程可读的环境变量 `ZHIWEI_TOKEN`，从本仓库根目录运行以下命令。示例地址用于本机服务或端口转发，远端部署请换成实际 HTTPS 地址。
+账号可设置唯一且稳定的 `id`，使同一来源事件在轮换 token 后仍能识别为重试。两位成员各自在自己的电脑上将个人服务 token 配置为 Codex 进程可读的环境变量 `ZHIWEI_TOKEN`，从本仓库根目录运行以下命令。示例地址用于本机服务或端口转发，远端部署请换成实际 HTTPS 地址。
 
 ```powershell
 codex plugin marketplace add ./desktop

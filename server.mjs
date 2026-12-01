@@ -40,7 +40,7 @@ function searchTerms(value) {
 function searchRecords(visible, query) {
   const terms = searchTerms(query.slice(0, 300));
   const matches = visible.map(record => {
-    const content = new Set(searchTerms(record.title + ' ' + record.content));
+    const content = new Set(searchTerms([record.title, record.content, record.quote].join(' ')));
     const score = terms.filter(term => content.has(term)).length;
     return { record, score };
   });
@@ -123,10 +123,11 @@ createServer(async (request, response) => {
       return await serveMemoryTools(request, response, body, {
         search: query => searchRecords(records.filter(inSpace), query),
         read: id => records.find(item => inSpace(item) && item.id === id),
-        remember: ({ title, content, quote, status }) => {
-          const id = createHash('sha256').update(JSON.stringify([
-            'memory', space, account.token, title, content, quote, status
-          ])).digest('hex');
+        remember: ({ title, content, quote, status, eventId }) => {
+          // Only an occurrence identifier can distinguish a retry from a later reaffirmation.
+          const id = eventId ? createHash('sha256').update(JSON.stringify([
+            'memory', space, account.id ?? account.token, eventId
+          ])).digest('hex') : randomUUID();
           return insert({ id, space, collection: 'context', visibility: 'internal',
             title, content, quote, status, author: account.name ?? account.role,
             createdAt: new Date().toISOString(), source: id });

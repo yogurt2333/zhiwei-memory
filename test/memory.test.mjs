@@ -49,7 +49,8 @@ test('two independent MCP clients share an attributed decision and supporting ex
   }
   const args = {
     title: '门厂交付范围', content: '三张样图审核后才可排产。',
-    quote: '门厂定了，先做三张样图，技术审核通过后再排批量生产。', status: 'confirmed'
+    quote: '门厂项目 FEN751 定了，先做三张样图，技术审核通过后再排批量生产。', status: 'confirmed',
+    eventId: 'test-chat-1/turn-2/decision-1'
   };
   const saved = await call(writer, 'remember', args);
   const matches = await call(reader, 'recall', { query: '门厂这单能开始量产了吗' });
@@ -63,6 +64,9 @@ test('two independent MCP clients share an attributed decision and supporting ex
     title: '备选样品', content: '考虑再做一张。', quote: '要不要再加一张样图？', status: 'pending'
   });
   assert.equal((await call(reader, 'read_memory', { id: proposal.id })).status, 'pending');
+  assert.deepEqual((await call(reader, 'recall', { query: 'FEN751' })).map(row => row.id), [saved.id]);
+  const repeated = await call(writer, 'remember', { ...args, eventId: 'test-chat-9/turn-1/decision-1' });
+  assert.notEqual(repeated.id, saved.id);
   await assert.rejects(connect(accounts[2]), { code: 404 });
   await assert.rejects(connect(accounts[3]), { code: 404 });
 });
