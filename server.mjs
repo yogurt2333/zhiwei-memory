@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { serveMemoryTools } from './memory-mcp.mjs';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -36,13 +37,29 @@ function searchTerms(value) {
   return [...new Set(words ?? [])];
 }
 
+function searchRecords(visible, query) {
+  const terms = searchTerms(query.slice(0, 300));
+  const matches = visible.map(record => {
+    const content = new Set(searchTerms(record.title + ' ' + record.content));
+    const score = terms.filter(term => content.has(term)).length;
+    return { record, score };
+  });
+  return matches.filter(match => match.score > 0)
+    .sort((left, right) => right.score - left.score ||
+      (right.record.createdAt ?? '').localeCompare(left.record.createdAt ?? ''))
+    .slice(0, 10).map(match => match.record);
+}
+
 function insert(record) {
   const operation = writes.then(async () => {
+    const existing = records.find(item => item.id === record.id);
+    if (existing) return existing;
     const next = [...records, record];
     const temporary = resolve(directory, randomUUID() + '.tmp');
     await writeFile(temporary, JSON.stringify(next, null, 2));
     await rename(temporary, database);
     records = next;
+    return record;
   });
   writes = operation.catch(() => {});
   return operation;
@@ -88,14 +105,33 @@ createServer(async (request, response) => {
     if (request.method === 'GET' && path === '/spaces') {
       return send(200, { role: account.role, spaces: account.spaces });
     }
-    const route = path.match(/^\/spaces\/([a-z0-9-]+)\/(projects|journeys|context)$/);
+    const route = path.match(/^\/spaces\/([a-z0-9-]+)\/(projects|journeys|context|mcp)$/);
     if (!route || !account.spaces.includes(route[1])) {
       return send(404, { error: 'Resource not found' });
     }
 
     const [, space, collection] = route;
-    if (collection === 'context' && account.role === 'customer') {
+    if (['mcp', 'context'].includes(collection) && account.role === 'customer') {
       return send(404, { error: 'Resource not found' });
+    }
+    if (collection === 'mcp') {
+      if (request.headers.origin) return send(403, { error: 'Desktop clients only' });
+      if (request.method !== 'POST') return send(405, { error: 'Method not allowed' });
+      const body = await readBody(request);
+      if (!body) return send(400, { error: 'Invalid MCP request' });
+      const inSpace = item => item.collection === 'context' && item.space === space;
+      return await serveMemoryTools(request, response, body, {
+        search: query => searchRecords(records.filter(inSpace), query),
+        read: id => records.find(item => inSpace(item) && item.id === id),
+        remember: ({ title, content, quote, status }) => {
+          const id = createHash('sha256').update(JSON.stringify([
+            'memory', space, account.token, title, content, quote, status
+          ])).digest('hex');
+          return insert({ id, space, collection: 'context', visibility: 'internal',
+            title, content, quote, status, author: account.name ?? account.role,
+            createdAt: new Date().toISOString(), source: id });
+        }
+      });
     }
     if (request.method === 'GET') {
       const visible = records.filter(record => record.space === space &&
@@ -103,15 +139,7 @@ createServer(async (request, response) => {
         (account.role !== 'customer' || record.visibility === 'customer'));
       const query = url.searchParams.get('q');
       if (collection !== 'context' || !query?.trim()) return send(200, visible);
-      const terms = searchTerms(query.slice(0, 300));
-      const matches = visible.map(record => {
-        const content = new Set(searchTerms(record.title + ' ' + record.content));
-        const score = terms.filter(term => content.has(term)).length;
-        return { record, score };
-      });
-      return send(200, matches.filter(match => match.score > 0)
-        .sort((left, right) => right.score - left.score)
-        .slice(0, 10).map(match => match.record));
+      return send(200, searchRecords(visible, query));
     }
     if (request.method !== 'POST') return send(405, { error: 'Method not allowed' });
     if (!['fde', 'admin'].includes(account.role) && !(collection === 'context' && account.role === 'partner')) return send(403, { error: 'Write forbidden' });
@@ -143,5 +171,7 @@ createServer(async (request, response) => {
     console.error(error);
     return send(500, { error: 'Internal server error' });
   }
-}).listen(Number(process.env.PORT ?? 3000), '127.0.0.1');
+}).listen(Number(process.env.PORT ?? 3000), '127.0.0.1', function () {
+  console.log(`Zhiwei Memory listening on http://127.0.0.1:${this.address().port}`);
+});
 

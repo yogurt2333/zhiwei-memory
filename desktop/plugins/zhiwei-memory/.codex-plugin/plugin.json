@@ -1,0 +1,6 @@
+{
+  "name": "zhiwei-memory",
+  "version": "0.1.0",
+  "description": "从内部工作对话记录业务记忆，跨账号查询决定、待定事项及原话。",
+  "skills": "./skills/"
+}

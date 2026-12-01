@@ -1,5 +1,21 @@
 # 苇记 · Zhiwei Memory
 
+## 两个 Codex 会话共享业务记忆
+
+服务端需要 Node.js 24。在仓库根目录运行 `npm ci`。通过 `ACCOUNTS` 配置两位内部成员，每人设置独立的随机 token、显示名和 `partner` 角色，双方的 `spaces` 都包含 `leadership`。运行 `npm start`。两台电脑应连接同一个服务实例。服务默认仅监听环回地址，可通过 SSH 本地端口转发连接服务器，或使用已有的 HTTPS 反向代理。
+
+两位成员各自在自己的电脑上将个人服务 token 配置为 Codex 进程可读的环境变量 `ZHIWEI_TOKEN`，从本仓库根目录运行以下命令。示例地址用于本机服务或端口转发，远端部署请换成实际 HTTPS 地址。
+
+```powershell
+codex plugin marketplace add ./desktop
+codex plugin add zhiwei-memory@zhiwei
+codex mcp add zhiwei --url http://127.0.0.1:3000/spaces/leadership/mcp --bearer-token-env-var ZHIWEI_TOKEN
+```
+
+重启 Codex 后打开新的工作会话。成员甲说「门厂定了，先做三张样图，审核后再排产」。在乙的新会话询问「门厂能开始量产了吗」，核对答案中的作者、状态和原话。再用「考虑多做一张」验证待定事项。插件依靠 Codex 选择技能和工具。共享的出处是该条业务原话的摘录，成员可用记忆 ID 回查。
+
+运行 `npm test` 可用临时数据和两个独立 MCP 客户端验证读写、出处和权限。
+
 业务中台本地 API 原型。需要 Node.js 24。以下 PowerShell 示例配置开发账号并启动服务。
 
 ```powershell
