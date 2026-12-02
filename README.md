@@ -29,6 +29,8 @@ node desktop/plugins/zhiwei-memory/scripts/results.mjs sync
 
 每次保存都会尝试补传积压成果，也可单独运行 sync。Drive 返回文件 ID 后，程序先持久化该 ID，再上传快照。连接中断后使用相同 ID 重试，核对云端内容和文件夹后保存回执。待传目录保留快照和回执。
 
+使用已连接 Google Drive 的 Codex 时，可运行 `node desktop/plugins/zhiwei-memory/scripts/results.mjs configure <文件夹ID>` 绑定内部文件夹。此模式由桌面技能调用现有 Drive 连接上传并校验回执。中断后通过带有内容标识的文件名找回云端成果；结果不明时保留待核对状态。无人值守的 API 补传可使用前述 OAuth 配置。
+
 业务中台本地 API 原型。需要 Node.js 24。以下 PowerShell 示例配置开发账号并启动服务。
 
 ```powershell

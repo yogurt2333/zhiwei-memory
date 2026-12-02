@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { googleDrive } from './drive.mjs';
@@ -55,12 +55,59 @@ export async function syncResult(box, id, folder, drive) {
   const target = await readJson(path) ?? await publishJson(path, { folder, id: await drive.allocate() });
   if (target.folder !== folder) throw Error('Result already assigned to a different Drive folder.');
   const receipt = join(dir, 'receipt.json');
+  if (target.connector) {
+    const uploaded = await readJson(receipt);
+    if (uploaded) return uploaded;
+    throw Error('请通过 Google Drive 连接核对该成果的上传回执。');
+  }
   return await readJson(receipt) ?? await publishJson(receipt,
     await drive.upload(target.id, folder, entry.name, join(dir, 'content'), entry.md5));
 }
 
-async function run([command, file]) {
+export async function connectorResult(box, id, folder, metadata) {
+  if (!/^[a-f0-9]{64}$/.test(id)) throw Error('Invalid result ID.');
+  const dir = join(box, id);
+  const entry = await readJson(join(dir, 'entry.json'));
+  if (!entry) throw Error('Missing local result.');
+  const nonce = randomUUID();
+  const target = await publishJson(join(dir, 'destination.json'), { folder, nonce, connector: true });
+  if (!target.connector || target.folder !== folder) throw Error('Result already assigned to another destination.');
+  const receiptPath = join(dir, 'receipt.json');
+  const receipt = await readJson(receiptPath);
+  if (receipt) return receipt;
+  const suffix = extname(entry.name);
+  const name = basename(entry.name, suffix) + ' [' + id.slice(0, 16) + ']' + suffix;
+  if (!metadata) return {
+    action: target.nonce === nonce ? 'upload' : 'find-existing', name,
+    file: join(dir, 'content'), folder, md5Checksum: entry.md5
+  };
+  if (!metadata.id || metadata.trashed || metadata.name !== name ||
+      !metadata.parents?.includes(folder) || metadata.md5Checksum !== entry.md5) {
+    throw Error('Drive 回执与快照不符。');
+  }
+  return publishJson(receiptPath, {
+    id: metadata.id, name, webViewLink: 'https://drive.google.com/open?id=' + encodeURIComponent(metadata.id)
+  });
+}
+
+async function run([command, file, extra]) {
   const box = process.env.ZHIWEI_OUTBOX ?? join(process.env.LOCALAPPDATA ?? homedir(), 'ZhiweiMemory', 'outbox');
+  await mkdir(box, { recursive: true, mode: 0o700 });
+  const config = join(box, 'drive-folder.json');
+  if (command === 'configure') {
+    if (!/^[\w-]+$/.test(file ?? '')) throw Error('需要指定 Drive 文件夹 ID。');
+    const current = await publishJson(config, { folder: file });
+    if (current.folder !== file) throw Error('此待传目录已绑定其他文件夹。');
+    console.log(JSON.stringify(current));
+    return;
+  }
+  const folder = process.env.ZHIWEI_DRIVE_FOLDER_ID ?? (await readJson(config))?.folder;
+  if (['claim', 'ack'].includes(command)) {
+    if (!folder) throw Error('需先配置内部 Drive 文件夹。');
+    const meta = command === 'ack' ? JSON.parse(await readFile(extra, 'utf8')) : undefined;
+    console.log(JSON.stringify(await connectorResult(box, file, folder, meta)));
+    return;
+  }
   let savedId;
   if (command === 'save' && file) {
     const entry = await enqueue(box, resolve(file));
@@ -69,7 +116,6 @@ async function run([command, file]) {
   } else if (command !== 'sync') {
     throw Error('Use: node results.mjs save <finished-file> | sync');
   }
-  const folder = process.env.ZHIWEI_DRIVE_FOLDER_ID;
   if (!folder) { console.log('待同步：尚未配置内部 Drive 文件夹。'); return; }
   await mkdir(box, { recursive: true });
   const drive = googleDrive();
@@ -79,6 +125,10 @@ async function run([command, file]) {
     const receipt = await readJson(join(box, id, 'receipt.json'));
     if (receipt) {
       if (id === savedId) console.log(JSON.stringify(receipt));
+      continue;
+    }
+    if (!process.env.ZHIWEI_DRIVE_ACCESS_TOKEN && !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+      console.log(JSON.stringify({ state: 'pending-connector', id, folder }));
       continue;
     }
     try { console.log(JSON.stringify(await syncResult(box, id, folder, drive))); }

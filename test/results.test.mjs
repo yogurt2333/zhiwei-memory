@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { enqueue, syncResult } from '../desktop/plugins/zhiwei-memory/scripts/results.mjs';
+import { connectorResult, enqueue, syncResult } from '../desktop/plugins/zhiwei-memory/scripts/results.mjs';
 import { googleDrive } from '../desktop/plugins/zhiwei-memory/scripts/drive.mjs';
 
 test('an offline result survives edits to the original and a lost Drive acknowledgement', async t => {
@@ -35,6 +35,22 @@ test('an offline result survives edits to the original and a lost Drive acknowle
   assert.equal((await syncResult(box, entry.id, 'team-folder', drive)).id, receipt.id);
   assert.deepEqual([...stored.values()], [{ folder: 'team-folder', name: '交付说明.md', content: '已确认先做三张样图。' }]);
   assert.equal(attempts, 2);
+});
+
+test('only one connector client can create a given result and the receipt checks the bytes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'zhiwei-connector-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'notes.md');
+  await writeFile(file, 'done');
+  const box = join(root, 'queue');
+  const entry = await enqueue(box, file);
+  const claim = () => connectorResult(box, entry.id, 'team');
+  const attempts = await Promise.all([claim(), claim()]);
+  assert.deepEqual(attempts.map(x => x.action).sort(), ['find-existing', 'upload']);
+  const data = { id: 'drive-id', name: attempts[0].name, parents: ['team'], md5Checksum: entry.md5 };
+  await assert.rejects(connectorResult(box, entry.id, 'team', { ...data, parents: ['outside'] }), /不符/);
+  await connectorResult(box, entry.id, 'team', data);
+  assert.equal((await claim()).id, 'drive-id');
 });
 
 test('Drive retry checks the existing file in the requested folder before acknowledging', async t => {
