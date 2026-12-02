@@ -1,6 +1,6 @@
 # 知苇观复 · 内部知识库
 
-团队日常查阅和维护业务知识，请从 [Google Drive 业务知识库](https://drive.google.com/drive/folders/14tc7GiFeT_G1p21LppZIf_7bHODXZ3PQ) 打开[知苇观复业务知识手册](https://docs.google.com/document/d/106wKHfiInVDAOufuUe_22f-_z41nsNV2/edit)。已获 Drive 授权的 Agent 可以直接读手册和来源文件。
+团队日常查询从 [Google Drive 知识索引](https://docs.google.com/document/d/1KN7FxKwqKD7f2hK4Cf98iEve8ZU7o5oB/edit?usp=drivesdk&ouid=113370484788021950649&rtpof=true&sd=true) 进入。获授权的 Agent 根据[维护约定](https://docs.google.com/document/d/10JHPnEVzdVaAkY9sND8_-GwdumsmWlLl/edit?usp=drivesdk&ouid=113370484788021950649&rtpof=true&sd=true)执行入库、查询和检查。新资料进入 [raw](https://drive.google.com/drive/folders/1rSWJrbmsh-saH-AVpHu8j9U30EB7AgMp)；整理后的主题和项目页保存在 [wiki](https://drive.google.com/drive/folders/1NVy-6O54BW-n_O34MN_lNOI8eDKA6vM1)。原业务手册已归档为建库来源。
 
 本目录保留 LLM Wiki 的结构、初始条目及开发依据。新增业务资料优先进入 Drive；两处目前分别维护。在仓库中涉及后续业务变化的问题，应回查 Drive 中最新的授权资料。
 
