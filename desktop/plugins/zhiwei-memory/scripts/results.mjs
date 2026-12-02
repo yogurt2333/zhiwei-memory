@@ -24,7 +24,7 @@ async function publishJson(path, data) {
   } finally { await rm(temp, { force: true }); }
 }
 
-export async function enqueue(box, source) {
+export async function enqueue(box, source, folder) {
   if (!(await stat(source)).isFile()) throw Error('Select a completed result file.');
   await mkdir(box, { recursive: true, mode: 0o700 });
   const temp = await mkdtemp(join(box, '.stage-'));
@@ -35,14 +35,16 @@ export async function enqueue(box, source) {
     const key = createHash('sha256').update(name).update('\0');
     const checksum = createHash('md5');
     for await (const chunk of createReadStream(snapshot)) { key.update(chunk); checksum.update(chunk); }
-    const entry = { id: key.digest('hex'), name, md5: checksum.digest('hex') };
+    const entry = { id: key.digest('hex'), name, md5: checksum.digest('hex'), folder };
     await writeFile(join(temp, 'entry.json'), JSON.stringify(entry));
     try { await rename(temp, join(box, entry.id)); }
     catch (err) {
       if (!['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(err.code) ||
           (await readJson(join(box, entry.id, 'entry.json')))?.id !== entry.id) throw err;
     }
-    return entry;
+    const stored = await readJson(join(box, entry.id, 'entry.json'));
+    if (stored.folder && folder && stored.folder !== folder) throw Error('Result belongs to a different Drive folder.');
+    return stored;
   } finally { await rm(temp, { recursive: true, force: true }); }
 }
 
@@ -51,6 +53,7 @@ export async function syncResult(box, id, folder, drive) {
   const dir = join(box, id);
   const entry = await readJson(join(dir, 'entry.json'));
   if (!entry) throw Error('Missing local result.');
+  if (entry.folder && entry.folder !== folder) throw Error('Result belongs to a different Drive folder.');
   const path = join(dir, 'destination.json');
   const target = await readJson(path) ?? await publishJson(path, { folder, id: await drive.allocate() });
   if (target.folder !== folder) throw Error('Result already assigned to a different Drive folder.');
@@ -69,6 +72,7 @@ export async function connectorResult(box, id, folder, metadata) {
   const dir = join(box, id);
   const entry = await readJson(join(dir, 'entry.json'));
   if (!entry) throw Error('Missing local result.');
+  if (entry.folder && entry.folder !== folder) throw Error('Result belongs to a different Drive folder.');
   const nonce = randomUUID();
   const target = await publishJson(join(dir, 'destination.json'), { folder, nonce, connector: true });
   if (!target.connector || target.folder !== folder) throw Error('Result already assigned to another destination.');
@@ -77,10 +81,16 @@ export async function connectorResult(box, id, folder, metadata) {
   if (receipt) return receipt;
   const suffix = extname(entry.name);
   const name = basename(entry.name, suffix) + ' [' + id.slice(0, 16) + ']' + suffix;
-  if (!metadata) return {
-    action: target.nonce === nonce ? 'upload' : 'find-existing', name,
-    file: join(dir, 'content'), folder, md5Checksum: entry.md5
-  };
+  if (!metadata) {
+    let attempt = target;
+    while (await readJson(join(dir, 'released-' + attempt.nonce))) {
+      attempt = await publishJson(join(dir, 'retry-' + attempt.nonce), { nonce });
+    }
+    return {
+      action: attempt.nonce === nonce ? 'upload' : 'find-existing', lease: attempt.nonce, name,
+      file: join(dir, 'content'), folder, md5Checksum: entry.md5
+    };
+  }
   if (!metadata.id || metadata.trashed || metadata.name !== name ||
       !metadata.parents?.includes(folder) || metadata.md5Checksum !== entry.md5) {
     throw Error('Drive 回执与快照不符。');
@@ -88,6 +98,16 @@ export async function connectorResult(box, id, folder, metadata) {
   return publishJson(receiptPath, {
     id: metadata.id, name, webViewLink: 'https://drive.google.com/open?id=' + encodeURIComponent(metadata.id)
   });
+}
+
+export async function releaseClaim(box, id, lease) {
+  if (!/^[a-f0-9]{64}$/.test(id) || !/^[a-f0-9-]{36}$/.test(lease)) throw Error('Invalid upload lease.');
+  const dir = join(box, id);
+  let attempt = await readJson(join(dir, 'destination.json'));
+  if (!attempt?.connector) throw Error('Missing connector claim.');
+  while (attempt && attempt.nonce !== lease) attempt = await readJson(join(dir, 'retry-' + attempt.nonce));
+  if (!attempt) throw Error('Unknown upload attempt.');
+  await publishJson(join(dir, 'released-' + lease), { state: 'definitely-not-created' });
 }
 
 async function run([command, file, extra]) {
@@ -101,7 +121,14 @@ async function run([command, file, extra]) {
     console.log(JSON.stringify(current));
     return;
   }
-  const folder = process.env.ZHIWEI_DRIVE_FOLDER_ID ?? (await readJson(config))?.folder;
+  const configured = (await readJson(config))?.folder;
+  const environment = process.env.ZHIWEI_DRIVE_FOLDER_ID;
+  if (configured && environment && configured !== environment) throw Error('Conflicting Drive folder settings.');
+  const folder = configured ?? environment;
+  if (command === 'release-unsent') {
+    await releaseClaim(box, file, extra);
+    return;
+  }
   if (['claim', 'ack'].includes(command)) {
     if (!folder) throw Error('需先配置内部 Drive 文件夹。');
     const meta = command === 'ack' ? JSON.parse(await readFile(extra, 'utf8')) : undefined;
@@ -110,7 +137,7 @@ async function run([command, file, extra]) {
   }
   let savedId;
   if (command === 'save' && file) {
-    const entry = await enqueue(box, resolve(file));
+    const entry = await enqueue(box, resolve(file), folder);
     savedId = entry.id;
     console.log(JSON.stringify({ file: resolve(file), resultId: entry.id }));
   } else if (command !== 'sync') {
