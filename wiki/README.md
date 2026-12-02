@@ -1,6 +1,8 @@
 # 知苇观复 · 内部知识库
 
-这里整理团队会反复用到的业务知识。可以在 GitHub 直接阅读，也可以在打开本仓库的 Codex 会话里问：「做制造业调研时，一条 CUJ 要问清哪些事？请给出处。」
+团队日常查阅和维护业务知识，请从 [Google Drive 业务知识库](https://drive.google.com/drive/folders/14tc7GiFeT_G1p21LppZIf_7bHODXZ3PQ) 打开[知苇观复业务知识手册](https://docs.google.com/document/d/106wKHfiInVDAOufuUe_22f-_z41nsNV2/edit)。已获 Drive 授权的 Agent 可以直接读手册和来源文件。
+
+本目录保留 LLM Wiki 的结构、初始条目及开发依据。新增业务资料优先进入 Drive；两处目前分别维护。在仓库中涉及后续业务变化的问题，应回查 Drive 中最新的授权资料。
 
 | 我想知道 | 从这里读 |
 | --- | --- |
