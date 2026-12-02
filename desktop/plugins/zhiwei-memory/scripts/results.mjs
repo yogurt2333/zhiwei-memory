@@ -1,0 +1,91 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { googleDrive } from './drive.mjs';
+
+async function readJson(path) {
+  try { return JSON.parse(await readFile(path, 'utf8')); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+}
+
+// Publish complete metadata once, including when two retry workers run together.
+async function publishJson(path, data) {
+  const temp = path + '.' + randomUUID();
+  await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
+  try {
+    await link(temp, path);
+    return data;
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    return await readJson(path);
+  } finally { await rm(temp, { force: true }); }
+}
+
+export async function enqueue(box, source) {
+  if (!(await stat(source)).isFile()) throw Error('Select a completed result file.');
+  await mkdir(box, { recursive: true, mode: 0o700 });
+  const temp = await mkdtemp(join(box, '.stage-'));
+  const name = basename(source);
+  try {
+    const snapshot = join(temp, 'content');
+    await copyFile(source, snapshot);
+    const key = createHash('sha256').update(name).update('\0');
+    const checksum = createHash('md5');
+    for await (const chunk of createReadStream(snapshot)) { key.update(chunk); checksum.update(chunk); }
+    const entry = { id: key.digest('hex'), name, md5: checksum.digest('hex') };
+    await writeFile(join(temp, 'entry.json'), JSON.stringify(entry));
+    try { await rename(temp, join(box, entry.id)); }
+    catch (err) {
+      if (!['ENOTEMPTY', 'EEXIST', 'EPERM'].includes(err.code) ||
+          (await readJson(join(box, entry.id, 'entry.json')))?.id !== entry.id) throw err;
+    }
+    return entry;
+  } finally { await rm(temp, { recursive: true, force: true }); }
+}
+
+export async function syncResult(box, id, folder, drive) {
+  if (!/^[a-f0-9]{64}$/.test(id)) throw Error('Invalid result ID.');
+  const dir = join(box, id);
+  const entry = await readJson(join(dir, 'entry.json'));
+  if (!entry) throw Error('Missing local result.');
+  const path = join(dir, 'destination.json');
+  const target = await readJson(path) ?? await publishJson(path, { folder, id: await drive.allocate() });
+  if (target.folder !== folder) throw Error('Result already assigned to a different Drive folder.');
+  const receipt = join(dir, 'receipt.json');
+  return await readJson(receipt) ?? await publishJson(receipt,
+    await drive.upload(target.id, folder, entry.name, join(dir, 'content'), entry.md5));
+}
+
+async function run([command, file]) {
+  const box = process.env.ZHIWEI_OUTBOX ?? join(process.env.LOCALAPPDATA ?? homedir(), 'ZhiweiMemory', 'outbox');
+  let savedId;
+  if (command === 'save' && file) {
+    const entry = await enqueue(box, resolve(file));
+    savedId = entry.id;
+    console.log(JSON.stringify({ file: resolve(file), resultId: entry.id }));
+  } else if (command !== 'sync') {
+    throw Error('Use: node results.mjs save <finished-file> | sync');
+  }
+  const folder = process.env.ZHIWEI_DRIVE_FOLDER_ID;
+  if (!folder) { console.log('待同步：尚未配置内部 Drive 文件夹。'); return; }
+  await mkdir(box, { recursive: true });
+  const drive = googleDrive();
+  for (const id of await readdir(box)) {
+    if (!/^[a-f0-9]{64}$/.test(id)) continue;
+    // A completed entry belongs to its original folder even if the user's default changes.
+    const receipt = await readJson(join(box, id, 'receipt.json'));
+    if (receipt) {
+      if (id === savedId) console.log(JSON.stringify(receipt));
+      continue;
+    }
+    try { console.log(JSON.stringify(await syncResult(box, id, folder, drive))); }
+    catch (err) { console.error('待补传', id, err.message); process.exitCode = 1; }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  run(process.argv.slice(2)).catch(err => { console.error(err.message); process.exitCode = 1; });
+}

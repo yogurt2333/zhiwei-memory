@@ -16,6 +16,19 @@ codex mcp add zhiwei --url http://127.0.0.1:3000/spaces/leadership/mcp --bearer-
 
 运行 `npm test` 可用临时数据和两个独立 MCP 客户端验证读写、出处和权限。
 
+## 同步内部成果到 Google Drive
+
+桌面插件可根据成员选定的本机文件和有出处的共享记忆生成独立成果。成果保留在指定的本机路径，完成后进入当前用户的待传目录。相同文件名和内容使用同一份快照，修改原文件不会改变已排队的版本。
+
+在 Windows 上，默认待传目录为 `%LOCALAPPDATA%\ZhiweiMemory\outbox`。可用 `ZHIWEI_OUTBOX` 更换位置。要启用上传，给两个成员授权同一内部 Drive 文件夹，把链接中 folders/ 后的文件夹 ID 配置为 `ZHIWEI_DRIVE_FOLDER_ID`。上传程序使用可写目标文件夹的 OAuth 用户凭证：`GOOGLE_APPLICATION_CREDENTIALS` 指向 Google 的 authorized_user JSON，或用 `ZHIWEI_DRIVE_ACCESS_TOKEN` 做短时接入。Codex 中的 Google Drive 连接和脚本的 OAuth 授权分别配置。凭证保存在用户自己的凭证目录。
+
+```powershell
+node desktop/plugins/zhiwei-memory/scripts/results.mjs save 'C:\业务成果\交付说明.md'
+node desktop/plugins/zhiwei-memory/scripts/results.mjs sync
+```
+
+每次保存都会尝试补传积压成果，也可单独运行 sync。Drive 返回文件 ID 后，程序先持久化该 ID，再上传快照。连接中断后使用相同 ID 重试，核对云端内容和文件夹后保存回执。待传目录保留快照和回执。
+
 业务中台本地 API 原型。需要 Node.js 24。以下 PowerShell 示例配置开发账号并启动服务。
 
 ```powershell
